@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - "multiverse-packs-v2.0.0.zip"
+      - "multiverse-packs-v2.1.0.zip"
       - ".github/workflows/apk.yml"
 
 permissions:
@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  ZIP_NAME: "multiverse-packs-v2.0.0.zip"
+  ZIP_NAME: "multiverse-packs-v2.1.0.zip"
 
 jobs:
   build:
