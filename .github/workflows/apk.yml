@@ -1,11 +1,10 @@
-
 name: Gerar APK - Multiverse Packs
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - "multiverse-packs-v2.2.3.zip"
+      - "*.zip"
       - ".github/workflows/apk.yml"
 
 permissions:
@@ -15,16 +14,12 @@ concurrency:
   group: multiverse-packs-apk
   cancel-in-progress: true
 
-env:
-  ZIP_NAME: "multiverse-packs-v2.2.3.zip"
-
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-
+    timeout-minutes: 30
     steps:
-      - name: Baixar repositorio
+      - name: Baixar repositório
         uses: actions/checkout@v4
 
       - name: Configurar Java
@@ -33,48 +28,41 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Configurar Node.js
+      - name: Configurar Node
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
-      - name: Verificar ZIP
+      - name: Escolher o ZIP mais novo da raiz
         run: |
           set -euo pipefail
-          echo "Procurando: $ZIP_NAME"
+          Z="$(ls -1 *.zip 2>/dev/null | sort -V | tail -1 || true)"
+          [ -n "$Z" ] || { echo "::error::Nenhum .zip na raiz do repositório"; exit 1; }
+          echo "ZIP escolhido: $Z"
+          echo "ZIP_NAME=$Z" >> "$GITHUB_ENV"
+
+      - name: Verificar ZIP na raiz
+        run: |
+          set -euo pipefail
           if [ ! -f "$ZIP_NAME" ]; then
-            echo "::error::ZIP nao encontrado na raiz do repositorio."
+            echo "::error::ZIP não encontrado: $ZIP_NAME"
+            pwd
             ls -la
             exit 1
           fi
           unzip -t "$ZIP_NAME"
 
-      - name: Extrair projeto
+      - name: Extrair e validar projeto
         run: |
           set -euo pipefail
+          rm -rf projeto
           mkdir -p projeto
           unzip -q "$ZIP_NAME" -d projeto
-
-          if [ ! -f projeto/package.json ]; then
-            FOUND=$(find projeto -mindepth 2 -maxdepth 3 -name package.json -print -quit)
-            if [ -z "$FOUND" ]; then
-              echo "::error::package.json nao encontrado dentro do ZIP."
-              find projeto -maxdepth 3 -type f
-              exit 1
-            fi
-            ROOT="${FOUND%/package.json}"
-            cp -a "$ROOT"/. projeto/
-          fi
-
-          for file in index.html package.json capacitor.config.json src/main.js styles/base.css; do
-            if [ ! -s "projeto/$file" ]; then
-              echo "::error::Arquivo ausente: projeto/$file"
-              find projeto -maxdepth 3 -type f
-              exit 1
-            fi
+          for f in index.html package.json capacitor.config.json src/main.js src/arena/battle2d.js src/arena/duels.js styles/base.css; do
+            test -s "projeto/$f" || { echo "::error::Arquivo ausente: projeto/$f"; exit 1; }
           done
 
-      - name: Instalar dependencias
+      - name: Instalar dependências
         working-directory: projeto
         run: npm install --ignore-scripts --no-audit --no-fund
 
@@ -97,22 +85,8 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
-
-          const config = JSON.parse(
-            fs.readFileSync('capacitor.config.json', 'utf8')
-          );
-
-          if (config.webDir !== 'www') {
-            console.error('webDir precisa ser www.');
-            process.exit(1);
-          }
-
-          if (!config.appId || !config.appName) {
-            console.error('appId ou appName ausente.');
-            process.exit(1);
-          }
-
-          console.log('Configuracao validada.');
+          const c=JSON.parse(fs.readFileSync('capacitor.config.json','utf8'));
+          if(c.webDir!=='www'||!c.appId||!c.appName) throw new Error('Configuração Capacitor inválida');
           NODE
 
       - name: Adicionar Android
@@ -123,6 +97,13 @@ jobs:
         working-directory: projeto
         run: npx cap sync android
 
+      - name: Instalar chave de assinatura fixa
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          cp projeto/assinatura/debug.keystore "$HOME/.android/debug.keystore"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android | head -8
+
       - name: Compilar APK
         working-directory: projeto/android
         run: |
@@ -131,11 +112,7 @@ jobs:
           ./gradlew --no-daemon assembleDebug
 
       - name: Verificar APK
-        run: |
-          set -euo pipefail
-          APK="projeto/android/app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
-          ls -lh "$APK"
+        run: test -s projeto/android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
