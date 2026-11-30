@@ -21,6 +21,8 @@ jobs:
     steps:
       - name: Baixar repositório
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Configurar Java
         uses: actions/setup-java@v4
@@ -33,10 +35,15 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Escolher o ZIP mais novo da raiz
+      - name: Escolher o ZIP enviado por último (qualquer nome)
         run: |
           set -euo pipefail
-          Z="$(ls -1 *.zip 2>/dev/null | sort -V | tail -1 || true)"
+          Z=""; MELHOR=0
+          for f in *.zip; do
+            [ -e "$f" ] || continue
+            t="$(git log -1 --format=%ct -- "$f" 2>/dev/null || echo 0)"; t="${t:-0}"
+            if [ "$t" -ge "$MELHOR" ]; then MELHOR="$t"; Z="$f"; fi
+          done
           [ -n "$Z" ] || { echo "::error::Nenhum .zip na raiz do repositório"; exit 1; }
           echo "ZIP escolhido: $Z"
           echo "ZIP_NAME=$Z" >> "$GITHUB_ENV"
