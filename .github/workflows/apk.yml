@@ -35,7 +35,7 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Escolher o ZIP enviado por último (qualquer nome)
+      - name: multiverse-packs-completo(5) (8).zip
         run: |
           set -euo pipefail
           Z=""; MELHOR=0
